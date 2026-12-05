@@ -6,3 +6,8 @@ dist
 .github
 data
 *.md
+
+.env
+.env.*
+*.pem
+*.key

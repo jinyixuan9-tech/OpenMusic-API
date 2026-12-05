@@ -14,12 +14,14 @@ const authHeaders = {
     'Content-Type': 'application/json',
 }
 
+const sessionHeaders = { 'X-Auth-Username': 'test-admin', 'X-Auth-Token': 'test-session', 'Content-Type': 'application/json' }
 const createApp = () => {
     store.config = { openmusicAuthEnabled: false }
     vi.spyOn(store, 'validateApiToken').mockReturnValue({
         valid: true,
         tokenData: { createdBy: 'test-admin' },
     })
+    vi.spyOn(store, 'validateToken').mockImplementation((username, token) => username === 'test-admin' && token === 'test-session')
     const app = new Hono()
     app.use('*', async (context, next) => {
         await next()
@@ -155,21 +157,21 @@ describe('后台接口稳定性', () => {
     it('API Token 访问 /admin/check 与 /admin/password 不发生空指针异常', async () => {
         const app = createApp()
         const checkRes = await app.request('/admin/check', { headers: authHeaders })
-        expect(checkRes.status).toBe(200)
-        expect(await checkRes.json()).toMatchObject({ success: true, data: { username: 'test-admin', role: 'admin' } })
+        expect(checkRes.status).toBe(403)
 
         const pwdRes = await app.request('/admin/password', {
             method: 'PUT',
             headers: authHeaders,
             body: JSON.stringify({ oldPassword: 'a', newPassword: 'b' }),
         })
-        expect(pwdRes.status).toBe(400)
+        expect(pwdRes.status).toBe(403)
     })
 
     it('PUT /admin/cookies/:id 仅允许修改白名单字段，不可覆写敏感属性', async () => {
         const app = createApp()
         vi.spyOn(store, 'saveToFile').mockResolvedValue()
         vi.spyOn(store, 'addLog').mockResolvedValue()
+        store.users.set('test-admin', { role: 'admin' })
         const cookieId = 'cookie-whitelist-test'
         store.cookies.set(cookieId, {
             id: cookieId,
@@ -183,7 +185,7 @@ describe('后台接口稳定性', () => {
         try {
             const response = await app.request(`/admin/cookies/${cookieId}`, {
                 method: 'PUT',
-                headers: authHeaders,
+                headers: sessionHeaders,
                 body: JSON.stringify({
                     note: '新备注',
                     isActive: false,
@@ -203,6 +205,7 @@ describe('后台接口稳定性', () => {
             expect(updated.contributionToken).toBe('secret-revoke-token')
         } finally {
             store.cookies.delete(cookieId)
+            store.users.delete('test-admin')
         }
     })
 

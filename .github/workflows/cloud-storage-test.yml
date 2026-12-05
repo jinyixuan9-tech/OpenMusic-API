@@ -1,13 +1,14 @@
-name: Cloud storage regression
+name: Distribution regression
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,4 +16,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm test -- src/admin/store-cloud.test.js src/admin/store-durability.test.js
+      - run: npm test
+        env:
+          ADMIN_PASSWORD: ci-only-test-password-123456

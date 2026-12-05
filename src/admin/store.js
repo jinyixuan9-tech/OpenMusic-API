@@ -412,7 +412,10 @@ class DataStore {
         
         if (this.users.size === 0 && !this.usersLoadFailed) {
             const username = String(config.ADMIN_USERNAME || 'admin').trim() || 'admin'
-            const password = String(config.ADMIN_PASSWORD || 'admin123')
+            const password = String(config.ADMIN_PASSWORD || '')
+            if (process.env.NODE_ENV !== 'test' && (password.length < 16 || /^(admin123|password|changeme)/i.test(password))) {
+                throw new Error('Set ADMIN_PASSWORD to a unique password of at least 16 characters before first startup')
+            }
             this.users.set(username, {
                 username,
                 password: this.hashPassword(password),

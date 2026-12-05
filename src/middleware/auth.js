@@ -70,7 +70,7 @@ export const authMiddleware = async (c, next) => {
     const apiToken = extractBearerToken(c.req.header('Authorization'))
 
     if (apiToken) {
-        return apiTokenMiddleware(c, next)
+        return c.json({ success: false, error: '管理接口需要网页登录' }, 403)
     }
 
     if (!username || !token) {
@@ -88,15 +88,8 @@ export const authMiddleware = async (c, next) => {
 export const adminMiddleware = async (c, next) => {
     const isApiToken = c.get('isApiToken')
     
-    if (isApiToken) {
-        const permissions = c.get('tokenData')?.permissions
-        // Library clients must never manage accounts or grant themselves permissions.
-        if (c.req.path.startsWith('/admin/tokens') || (Array.isArray(permissions) && permissions.includes('rabbit:library:read'))) {
-            return c.json({ success: false, error: '需要管理员网页登录' }, 403)
-        }
-        return await next()
-    }
-    
+    if (isApiToken) return c.json({ success: false, error: '需要管理员网页登录' }, 403)
+
     const username = c.get('username')
     const user = store.users.get(username)
     

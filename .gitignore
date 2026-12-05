@@ -6,3 +6,8 @@ data
 
 .env
 pnpm*
+
+.env.*
+!.env.example
+*.pem
+*.key
