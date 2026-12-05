@@ -47,9 +47,20 @@ describe('OpenMusic 授权开关', () => {
         expect(response.status).toBe(200)
         expect((await response.json()).body).toEqual({ value: 42 })
     })
-    it('关闭后管理 Bearer 入口同样跳过 OpenMusic 校验', async () => {
-        store.config.openmusicAuthEnabled = false
-        expect((await app.request('/management', { headers: bearer })).status).toBe(200)
+    it('无论签名开关状态，Bearer 均不能访问管理接口', async () => {
+        for (const enabled of [false, true]) {
+            store.config.openmusicAuthEnabled = enabled
+            expect((await app.request('/management', { headers: bearer })).status).toBe(403)
+        }
+    })
+    it('有效网页登录会话仍可访问管理接口，匿名及无效会话被拒绝', async () => {
+        vi.spyOn(store, 'validateToken').mockImplementation((name, token) => name === 'test-admin' && token === 'valid-session')
+        for (const enabled of [false, true]) {
+            store.config.openmusicAuthEnabled = enabled
+            expect((await app.request('/management', { headers: { 'X-Auth-Username': 'test-admin', 'X-Auth-Token': 'valid-session' } })).status).toBe(200)
+            expect((await app.request('/management')).status).toBe(401)
+            expect((await app.request('/management', { headers: { 'X-Auth-Username': 'test-admin', 'X-Auth-Token': 'invalid' } })).status).toBe(401)
+        }
     })
     it('关闭后仍拒绝缺少或无效的 API Token', async () => {
         store.config.openmusicAuthEnabled = false
