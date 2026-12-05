@@ -199,15 +199,15 @@ const cookieCanPlayRequirement = (cookie, requirement) => {
 }
 
 export const selectCookieForQuality = (cookies, quality, platform, preferFm = false) => {
-    // 所有播放链接请求仅使用已确认具备会员权益的账号，非会员仍可获取漫游列表
-    const available = [...cookies].filter(cookie => isCookieAvailable(cookie)
-        && cookie.userInfo && cookieCanPlayRequirement(cookie, 'VIP'))
-    if (!available.length) return null
+    // 免费音质允许普通有效账号；会员音质仍要求对应权益，歌曲权限由平台决定。
     const requirement = getQualityRequirement(quality, platform)
+    const eligible = [...cookies].filter(cookie => isCookieAvailable(cookie)
+        && cookie.userInfo && cookieCanPlayRequirement(cookie, requirement))
+    // 保留原有会员优先策略；无会员时，标准音质使用普通账号。
+    const members = eligible.filter(cookie => cookieCanPlayRequirement(cookie, 'VIP'))
+    const available = members.length ? members : eligible
     const fmCookie = preferFm ? selectFmCookie(available) : null
-    if (fmCookie && cookieCanPlayRequirement(fmCookie, requirement)) return fmCookie
-    const eligible = available.filter(cookie => cookieCanPlayRequirement(cookie, requirement))
-    return selectRandomCookie(eligible)
+    return fmCookie || selectRandomCookie(available)
 }
 
 export const selectRequestCookie = (explicitCookie, storedCookie) =>
@@ -1533,13 +1533,9 @@ class DataStore {
     getFallbackCookieForQuality(platform, quality, excludedId) {
         const excludedIds = new Set(Array.isArray(excludedId) ? excludedId : [excludedId])
         const excludedCookies = new Set([...excludedIds].map(id => this.getCookie(id)?.cookie).filter(Boolean))
-        const requirement = getQualityRequirement(quality, platform)
         const cookies = this.getCookies(platform).filter(cookie =>
-            !excludedIds.has(cookie.id) && !excludedCookies.has(cookie.cookie) && cookie.isActive && isCookieAvailable(cookie)
-            && cookie.userInfo && cookieCanPlayRequirement(cookie, 'VIP')
-            && (platform === 'tencent' || (cookie.userInfo && cookieCanPlayRequirement(cookie, requirement))))
-        if (platform === 'tencent') return selectCookieForQuality(cookies, quality, platform)
-        return selectRandomCookie(cookies)
+            !excludedIds.has(cookie.id) && !excludedCookies.has(cookie.cookie) && cookie.isActive && isCookieAvailable(cookie))
+        return selectCookieForQuality(cookies, quality, platform)
     }
 
     async recordCookieUrlFailure(id, songmid = '', verificationRequired = false) {

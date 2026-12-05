@@ -106,3 +106,28 @@ it('redirects to the master URL obtained from the next SVIP', async () => {
     expect(await api(context({ redirect: '1' }))).toEqual({ url: 'https://audio.example/AI00-1.flac' })
     expect(requests).toEqual(['0:AI00', '1:AI00'])
 })
+
+it('allows a valid non-VIP QQ account to request standard playback', async () => {
+    vi.spyOn(store, 'getCookies').mockReturnValue([{ ...accounts[0], userInfo: { canPlayVip: false } }])
+    upstream((_uin, prefix) => prefix === 'M500')
+    expect(await api(context({ quality: 'standard' }))).toMatchObject({ quality: '标准品质', url: 'https://audio.example/M500-0.flac' })
+    expect(requests).toEqual(['0:M500'])
+})
+
+it('keeps upstream refusal for a non-VIP QQ song without a playable URL', async () => {
+    vi.spyOn(store, 'getCookies').mockReturnValue([{ ...accounts[0], userInfo: { canPlayVip: false } }])
+    upstream(() => 104003)
+    const ctx = context({ quality: 'standard' })
+    expect(await api(ctx)).toMatchObject({ code: 'MUSIC_URL_UNAVAILABLE' })
+    expect(ctx.status).toHaveBeenCalledWith(403)
+    expect(requests).toEqual(['0:M500'])
+})
+
+it('does not request member-only quality with only a non-VIP account', async () => {
+    vi.spyOn(store, 'getCookies').mockReturnValue([{ ...accounts[0], userInfo: { canPlayVip: false } }])
+    upstream(() => true)
+    const ctx = context({ quality: 'master' })
+    expect(await api(ctx)).toMatchObject({ code: 'MUSIC_ACCOUNT_UNAVAILABLE' })
+    expect(ctx.status).toHaveBeenCalledWith(503)
+    expect(requests).toEqual([])
+})
