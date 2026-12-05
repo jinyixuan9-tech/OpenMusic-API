@@ -124,7 +124,7 @@ describe('FM account selection', () => {
         expect(handle).toHaveBeenLastCalledWith('url', 'roaming-song', 'EXPLICIT_COOKIE', expect.any(Object))
     })
 
-    describe.each(['netease', 'tencent', 'qishui', 'kugou'])('%s URL requests exclude free accounts', (server) => {
+    describe.each(['netease', 'tencent', 'qishui', 'kugou'])('%s URL requests respect free and member quality', (server) => {
         it.each([undefined, 'standard', '320', 'master'])('selects a VIP for ordinary URL requests with quality=%s', async (requestedQuality) => {
             const quality = requestedQuality === 'master'
                 ? ({ netease: 'jymaster', qishui: 'studio' }[server] || 'master')
@@ -143,12 +143,35 @@ describe('FM account selection', () => {
             expect(handle).toHaveBeenCalledWith('url', 'song', 'VIP_COOKIE', expect.any(Object))
         })
 
-        it.each([undefined, '1'])('does not request a URL when only free accounts remain, fm=%s', async (fm) => {
+        it.each([undefined, '1'])('allows standard playback with only a free account, fm=%s', async (fm) => {
+            const free = { id: 'free', platform: server, cookie: 'FREE_COOKIE', isActive: true, isValid: true, userInfo: { isVip: false } }
+            vi.spyOn(store, 'getCookies').mockReturnValue([free])
+            vi.spyOn(store, 'recordCookieUrlSuccess').mockResolvedValue()
+            const handle = vi.fn().mockResolvedValue({ url: 'https://example.com/song.mp3' })
+            vi.spyOn(Providers.prototype, 'get').mockReturnValue({ support_type: ['url'], handle })
+            const ctx = { req: { query: () => ({ server, type: 'url', id: 'song', fm, redirect: '1' }), header: () => '' }, json: vi.fn(value => value), status: vi.fn(), redirect: vi.fn(url => ({ url })) }
+            expect((await api(ctx)).url).toBe('https://example.com/song.mp3')
+            expect(handle).toHaveBeenCalledWith('url', 'song', 'FREE_COOKIE', expect.any(Object))
+        })
+
+        it.each([undefined, '1'])('returns 403 when the platform refuses free playback, fm=%s', async (fm) => {
+            const free = { id: 'free', platform: server, cookie: 'FREE_COOKIE', isActive: true, isValid: true, userInfo: { isVip: false } }
+            vi.spyOn(store, 'getCookies').mockReturnValue([free])
+            vi.spyOn(store, 'recordCookieUrlFailure').mockResolvedValue()
+            const handle = vi.fn().mockResolvedValue(null)
+            vi.spyOn(Providers.prototype, 'get').mockReturnValue({ support_type: ['url'], handle })
+            const ctx = { req: { query: () => ({ server, type: 'url', id: 'song', fm }), header: () => '' }, json: vi.fn(value => value), status: vi.fn() }
+            expect(await api(ctx)).toEqual({ success: false, error: 'no url', code: 'MUSIC_URL_UNAVAILABLE' })
+            expect(ctx.status).toHaveBeenCalledWith(403)
+            expect(handle).toHaveBeenCalledWith('url', 'song', 'FREE_COOKIE', expect.any(Object))
+        })
+
+        it.each([undefined, '1'])('rejects member-only quality with only a free account, fm=%s', async (fm) => {
             const free = { id: 'free', platform: server, cookie: 'FREE_COOKIE', isActive: true, isValid: true, userInfo: { isVip: false } }
             vi.spyOn(store, 'getCookies').mockReturnValue([free])
             const handle = vi.fn()
             vi.spyOn(Providers.prototype, 'get').mockReturnValue({ support_type: ['url'], handle })
-            const ctx = { req: { query: () => ({ server, type: 'url', id: 'song', fm }), header: () => '' }, json: vi.fn(value => value), status: vi.fn() }
+            const ctx = { req: { query: () => ({ server, type: 'url', id: 'song', quality: '320', fm }), header: () => '' }, json: vi.fn(value => value), status: vi.fn() }
             expect(await api(ctx)).toEqual({ success: false, error: '音源暂无可用账号，请稍后重试', code: 'MUSIC_ACCOUNT_UNAVAILABLE' })
             expect(ctx.status).toHaveBeenCalledWith(503)
             expect(handle).not.toHaveBeenCalled()
