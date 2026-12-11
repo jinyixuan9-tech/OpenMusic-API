@@ -327,6 +327,7 @@ const formatLoginError = (code, data = {}) => {
         20278: 'QQ 音乐账号受限，暂时无法登录',
         20450: 'QQ 音乐账号已被封禁',
         104604: 'QQ 音乐登录操作过于频繁，请稍后重试',
+        50006: 'QQ 音乐已确认扫码，但服务器拒绝换取登录凭证（50006）。请稍后重试；如持续出现，请提供后台脱敏日志给维护者',
     }
     return messages[code] || data?.errMsg || data?.errmsg || 'QQ 音乐登录失败'
 }
@@ -412,7 +413,8 @@ const ensureMobileSession = async () => {
 
 const callLoginApi = async (method, param, comm = {}) => {
     await ensureMobileSession()
-    return postMusicApi(method, param, await buildAndroidComm(comm))
+    // postLoginServer builds the device comm once; do not rebuild the same context twice.
+    return postMusicApi(method, param, comm)
 }
 
 const cookieValue = (cookie, name) => {
@@ -501,6 +503,7 @@ const confirmMobileLogin = async (qrcodeId, payload) => {
         const code = Number(error?.code || 0)
         const mapped = new Error(`${formatLoginError(code, error?.data)}（错误码 ${code || '未知'}）`)
         mapped.code = code
+        mapped.loginStage = 'credential_exchange'
         mapped.cause = error
         throw mapped
     }
@@ -597,6 +600,7 @@ const attachMobileStatus = (qrcodeId, session, mqttPath = '/ws/handshake') => {
             return
         }
         if (eventType === 'loginFailed') {
+            console.warn('[QQ QR] 登录通知失败', JSON.stringify({ stage: 'mqtt_login_failed', qrcodeId: shortQrId(qrcodeId), code: Number(payload?.code || payload?.errCode || 0) || null }))
             session.phase = 'error'
             session.result = { status: 'error', message: payload?.errMsg || 'QQ 音乐登录失败，请重试' }
             closeSessionClient(session)
@@ -619,6 +623,12 @@ const attachMobileStatus = (qrcodeId, session, mqttPath = '/ws/handshake') => {
                 return confirmed
             })
             .catch((error) => {
+                // Never log credentials, cookies, raw upstream responses or account identifiers.
+                console.warn('[QQ QR] 扫码确认后登录失败', JSON.stringify({
+                    stage: error?.loginStage || (error?.code ? 'login_api' : 'credential_processing'),
+                    qrcodeId: shortQrId(qrcodeId),
+                    code: Number(error?.code || 0) || null,
+                }))
                 session.phase = 'error'
                 session.result = {
                     status: 'error',
